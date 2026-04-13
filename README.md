@@ -1,1 +1,1 @@
-This is a work and project and is not complete
+This is a work in progress and is not complete or fully functional yet.
