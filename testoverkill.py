@@ -21,6 +21,7 @@ MIN_FRAME_SIZE = 5
 SERIAL_TIMEOUT_SECONDS = 3
 REQUEST_PAUSE_SECONDS = 0.1
 POLL_INTERVAL_SECONDS = 0.01
+MIN_CONNECTED_CELL_VOLTAGE = 0.03
 
 
 def crc16_ccitt(data: bytes) -> bytes:
@@ -127,9 +128,20 @@ def decode_values(
     if len(raw_values) != len(field_definitions):
         raise ValueError("Field definitions do not match unpacked values")
 
-    return {
+    decoded_values = {
         field_definition.name: field_definition.decode(raw_value)
         for field_definition, raw_value in zip(field_definitions, raw_values)
+    }
+
+    return {
+        name: value
+        for name, value in decoded_values.items()
+        if not (
+            name.startswith("cell_")
+            and name.endswith("_voltage_v")
+            and value is not None
+            and value < MIN_CONNECTED_CELL_VOLTAGE
+        )
     }
 
 
