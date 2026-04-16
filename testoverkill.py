@@ -1,7 +1,6 @@
 import logging
 import struct
 import time
-from dataclasses import dataclass
 from typing import Optional, Sequence
 
 import serial
@@ -9,82 +8,6 @@ from pathfinder_definitions import *
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 LOGGER = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class FieldDefinition:
-    name: str
-    scale: float = 1.0
-    offset: float = 0.0
-    lookup: Optional[Sequence[float]] = None
-
-    def decode(self, raw_value):
-
-        if isinstance(raw_value, bool):
-            return raw_value
-
-        if self.lookup is not None:
-            if not 0 <= raw_value < len(self.lookup):
-                print(raw_value)
-                LOGGER.warning(
-                    "Lookup index out of range for %s: %s", self.name, raw_value
-                )
-                return None
-            return self.lookup[raw_value]
-        return round((raw_value * self.scale + self.offset), 3)
-
-
-@dataclass(frozen=True)
-class MessageDefinition:
-    name: str
-    opcode: bytes
-    fmt: str
-    fields: Sequence[FieldDefinition]
-
-
-def build_field_definitions(
-        labels: Sequence[str],
-        overrides: Optional[dict[str, dict]] = None,
-) -> tuple[FieldDefinition, ...]:
-    overrides = overrides or {}
-    return tuple(FieldDefinition(label, **overrides.get(label, {})) for label in labels)
-
-
-CELL_VOLTAGE_FIELDS = tuple(
-    FieldDefinition(f"cell_{index}_voltage_v", scale=0.001)
-    for index in range(1, 17)
-)
-
-ALL_SETTINGS_FIELDS = build_field_definitions(
-    LABELS_0x02,
-    overrides={
-        "balancer_start_voltage": {"scale": 0.001},
-        "cell_overvoltage_threshold": {"scale": 0.0506},
-        "cell_overvoltage_recovery_hysteresis": {"scale": 0.0506},
-        "cell_undervoltage_threshold": {"scale": 0.0506},
-        "cell_overvoltage_delay": {"scale": 3.3, "offset": 6.6},
-        "cell_undervoltage_delay": {"scale": 3.3, "offset": 6.6},
-        "charge_overcurrent_delay": {"scale": 3.3, "offset": 6.6},
-        "discharge_overcurrent_delay": {"scale": 3.3, "offset": 6.6},
-        "l2_discharge_overcurrent_delay": {"scale": 3.3, "offset": 6.6},
-        "cell_undervoltage_recovery_hysteresis": {"scale": 0.0506},
-        "l3_short_circuit_threshold": {"scale": 2},
-        "design_capacity": {"scale": 0.001}
-
-    },
-)
-
-BASIC_INFO_FIELDS = build_field_definitions(
-    LABELS_0x03,
-    overrides={
-        "stack_voltage_10mV": {"scale": 0.01},
-        "b_plus_terminal_voltage_10mV": {"scale": 0.01},
-        "ntc1_temp_0_1k": {"scale": 0.1, "offset": -273.15},
-        "ntc2_temp_0_1k": {"scale": 0.1, "offset": -273.15},
-        "ntc3_temp_0_1k": {"scale": 0.1, "offset": -273.15},
-        "ntc4_temp_0_1k": {"scale": 0.1, "offset": -273.15},
-    },
-)
 
 CELL_VOLTAGES = MessageDefinition(
     "cell voltages", REQ_CELL_VOLTS, fmt_0x4, CELL_VOLTAGE_FIELDS
@@ -122,7 +45,6 @@ def write_reg(target: bytes, data: bytes, ser: serial.Serial) -> bytes:
     time.sleep(2)
     result = ser.read_all()
     print(result.hex(' '))
-
 
 
 def frame_message(message: bytes) -> bytes:
@@ -249,11 +171,18 @@ def main() -> None:
         #     max_value=10000,
         # ),
 
-        target = b"\x31"
-        testd = struct.pack("<I", 200)
-        write_reg(target, testd, ser)
-
-
+        # target = b"\x31"
+#
+       #
+       # # msg = struct.pack("<I", 3)
+       #  msg = b'\x32'
+       #  ser.reset_input_buffer()
+       #  msg = frame_message(msg)
+       #  print(msg)
+       #  ser.write(msg)
+       #  time.sleep(1)
+       #  response = read_frame(ser)
+       #  print(response.hex(' '))
 
         # "l2_discharge_overcurrent_threshold": RegisterDefinition(
         #     name="l2_discharge_overcurrent_threshold",
@@ -271,14 +200,13 @@ def main() -> None:
         #     max_value=1,
         # ),
 
-
         # data = b'\x00\x00\x00\x00'
-        #write_reg(target, testd,ser)
+        # write_reg(target, testd,ser)
 
-        # for definition in definitions:
-        #     result = send_request(ser, definition)
-        #     print(f"{definition.name}: {result}")
-        #     time.sleep(1)
+        for definition in definitions:
+            result = send_request(ser, definition)
+            print(f"{definition.name}: {result}")
+            time.sleep(1)
 
 
 if __name__ == "__main__":

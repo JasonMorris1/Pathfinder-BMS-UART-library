@@ -10,11 +10,30 @@ class FieldDefinition:
     lookup: Optional[Sequence] = None
 
     def decode(self, raw_value):
+        if isinstance(raw_value, bool):
+            return raw_value
+
         if self.lookup is not None:
             if raw_value < 0 or raw_value >= len(self.lookup):
                 return None
             return self.lookup[raw_value]
-        return raw_value * self.scale + self.offset
+        return round((raw_value * self.scale + self.offset), 3)
+
+
+@dataclass(frozen=True)
+class MessageDefinition:
+    name: str
+    opcode: bytes
+    fmt: str
+    fields: Sequence[FieldDefinition]
+
+
+def build_field_definitions(
+    labels: Sequence[str],
+    overrides: Optional[dict[str, dict]] = None,
+) -> tuple[FieldDefinition, ...]:
+    overrides = overrides or {}
+    return tuple(FieldDefinition(label, **overrides.get(label, {})) for label in labels)
 
 
 START_BYTE = b'\xFE'
@@ -27,38 +46,23 @@ REQ_CELL_VOLTS = b'\x04'
 REQ_DEV_NAME = b'\x05'
 REQ_MFG_NAME = b'\x06'
 READ_MFG_NAME = b'\x16'
-SET_IDLE_CURRENT = b'\x18'  # opcode only
 
-# CALIBRATE_CURRENT_GAIN = b'0x19'
-# REQUEST_CURRENT_CAL_STATE
-# READ_MFG_NAME
+SET_IDLE_CURRENT = b'\x18'  # opcode only
+CALIBRATE_CURRENT_GAIN = b'\x19'
+REQ_CURRENT_CAL_STATE = b'\x1a'
+READ_MFG_BUILD_DATE = b'\x1b'
+READ_BMS_ADVERTISING_NAME = b'\x1c'
+
+RESET_SESSION_VALUES = b'\x1d'
+CALIBRATE_STACK_VOLTAGE = b'\x1e'
+CALIBRATE_B_PLUS_VOLTAGE = b'\x1f'
+RESET_ALARM_COUNTS = b'\x32'
+
+# REMOTE_CONTROL_COMMAND = b'\x30' not working currently over uart
 
 
 WRITE_REGISTER = b'\x0E'
 WRITE_BMS_NAME = b'\x11'
-
-# Target Register
-# 0 BALANCER_START_VOLTAGE = b'\x02'
-# 1 DELTA_TO_BALANCE
-# 2 MAX_CELLS_TO_BALANCE =
-# 3 CHARGE_OVERTEMP_THRESHOLD
-# 4 CHARGE_OVERTEMP_RECOVERY
-# 5 CHARGE_OVERTEMP_DELAY
-# 6 CHARGE_UNDERTEMP_THRESHOLD
-# 7 CHARGE_UNDERTEMP_RECOVERY
-# 8 CHARGE UNDERTEMP_DELAY
-
-
-# response op codes:
-# 0x20 Login required
-# 0x21 Data out of range
-# 0x22 String too long
-# 0x23 Invalid or unknown register
-# 0x24 Bad checksum
-# 0x26 Bad i2c checksum
-# 0x27 Wrong Password
-# 0x2D Value Clamped
-
 
 EOT_BYTE = b'\xfd'
 SOT_BYTE = b'\xfe'
@@ -186,20 +190,20 @@ fmt_0x03 = (
 # request cell voltages
 fmt_0x4 = (
     "h2x"  # cell 1
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
-    "h2x"
+    "h2x"  # cell 2
+    "h2x"  # cell 3
+    "h2x"  # cell 4
+    "h2x"  # cell 5
+    "h2x"  # cell 6
+    "h2x"  # cell 7
+    "h2x"  # cell 8
+    "h2x"  # cell 9
+    "h2x"  # cell 10
+    "h2x"  # cell 11
+    "h2x"  # cell 12
+    "h2x"  # cell 13
+    "h2x"  # cell 14
+    "h2x"  # cell 15
     "h2x"  # cell 16
 )
 
@@ -211,56 +215,22 @@ LABELS_0x01 = [
 ]
 
 LABELS_0x02 = [
-    "balancer_start_voltage",
-    "delta_to_balance",
-    "max_cells_to_balance",
-    "charge_overtemp_threshold",
-    "charge_overtemp_recovery",
-    "charge_overtemp_delay",
-    "charge_undertemp_threshold",
-    "charge_undertemp_recovery",
-    "charge_undertemp_delay",
-    "discharge_overtemp_threshold",
-    "discharge_overtemp_recovery",
-    "discharge_overtemp_delay",
-    "discharge_undertemp_threshold",
-    "discharge_undertemp_recovery",
-    "discharge_undertemp_delay",
-    "cell_overvoltage_threshold",
-    "cell_overvoltage_recovery_hysteresis",
-    "cell_overvoltage_delay",
-    "cell_undervoltage_threshold",
-    "cell_undervoltage_recovery_hysteresis",
-    "cell_undervoltage_delay",
-    "charge_overcurrent_threshold",
-    "charge_overcurrent_delay",
-    "discharge_overcurrent_threshold",
-    "discharge_overcurrent_delay",
-    "fault_recovery_time_shared",
-    "l2_discharge_overcurrent_threshold",
-    "l2_discharge_overcurrent_delay",
-    "l2_fet_overtemp_threshold",
-    "l2_fet_overtemp_recovery",
-    "l2_fet_overtemp_delay",
-    "l3_short_circuit_threshold",
-    "l3_short_circuit_delay",
-    "l3_short_circuit_recovery",
-    "pf_charge_overcurrent",
-    "pf_charge_overcurrent_delay",
-    "pf_discharge_overcurrent",
-    "pf_discharge_overcurrent_delay_0",
-    "pf_cell_overvoltage_threshold",
-    "pf_cell_overvoltage_delay",
-    "pf_cell_undervoltage_threshold",
-    "pf_cell_undervoltage_delay",
-    "design_capacity",
-    "ntc1_active",
-    "ntc2_active",
-    "ntc3_active",
-    "ntc4_active",
-    "predischarge_timeout",
-    "predischarge_target_percent",
-    "predischarge_retry_time"
+    "balancer_start_voltage", "delta_to_balance", "max_cells_to_balance",
+    "charge_overtemp_threshold", "charge_overtemp_recovery", "charge_overtemp_delay",
+    "charge_undertemp_threshold", "charge_undertemp_recovery", "charge_undertemp_delay",
+    "discharge_overtemp_threshold", "discharge_overtemp_recovery", "discharge_overtemp_delay",
+    "discharge_undertemp_threshold", "discharge_undertemp_recovery", "discharge_undertemp_delay",
+    "cell_overvoltage_threshold", "cell_overvoltage_recovery_hysteresis", "cell_overvoltage_delay",
+    "cell_undervoltage_threshold", "cell_undervoltage_recovery_hysteresis", "cell_undervoltage_delay",
+    "charge_overcurrent_threshold", "charge_overcurrent_delay", "discharge_overcurrent_threshold",
+    "discharge_overcurrent_delay", "fault_recovery_time_shared", "l2_discharge_overcurrent_threshold",
+    "l2_discharge_overcurrent_delay", "l2_fet_overtemp_threshold", "l2_fet_overtemp_recovery",
+    "l2_fet_overtemp_delay", "l3_short_circuit_threshold", "l3_short_circuit_delay",
+    "l3_short_circuit_recovery", "pf_charge_overcurrent", "pf_charge_overcurrent_delay", "pf_discharge_overcurrent",
+    "pf_discharge_overcurrent_delay_0", "pf_cell_overvoltage_threshold", "pf_cell_overvoltage_delay",
+    "pf_cell_undervoltage_threshold", "pf_cell_undervoltage_delay", "design_capacity",
+    "ntc1_active", "ntc2_active", "ntc3_active", "ntc4_active",
+    "predischarge_timeout", "predischarge_target_percent", "predischarge_retry_time"
 ]
 
 LABELS_0x03 = [
@@ -280,6 +250,120 @@ LABELS_0x03 = [
     "soc_confidence_percent", "time_to_full", "time_to_empty", "soh_percent",
     "design_capacity", "measured_capacity", "b_plus_terminal_voltage_10mV"
 ]
+
+CELL_VOLTAGE_FIELDS = tuple(
+    FieldDefinition(f"cell_{index}_voltage_v", scale=0.001)
+    for index in range(1, 17)
+)
+
+ALL_SETTINGS_FIELDS = (
+    FieldDefinition("balancer_start_voltage", scale=0.001),
+    FieldDefinition("delta_to_balance"),
+    FieldDefinition("max_cells_to_balance"),
+    FieldDefinition("charge_overtemp_threshold"),
+    FieldDefinition("charge_overtemp_recovery"),
+    FieldDefinition("charge_overtemp_delay"),
+    FieldDefinition("charge_undertemp_threshold"),
+    FieldDefinition("charge_undertemp_recovery"),
+    FieldDefinition("charge_undertemp_delay"),
+    FieldDefinition("discharge_overtemp_threshold"),
+    FieldDefinition("discharge_overtemp_recovery"),
+    FieldDefinition("discharge_overtemp_delay"),
+    FieldDefinition("discharge_undertemp_threshold"),
+    FieldDefinition("discharge_undertemp_recovery"),
+    FieldDefinition("discharge_undertemp_delay"),
+    FieldDefinition("cell_overvoltage_threshold", scale=0.0506),
+    FieldDefinition("cell_overvoltage_recovery_hysteresis", scale=0.0506),
+    FieldDefinition("cell_overvoltage_delay", scale=3.3, offset=6.6),
+    FieldDefinition("cell_undervoltage_threshold", scale=0.0506),
+    FieldDefinition("cell_undervoltage_recovery_hysteresis", scale=0.0506),
+    FieldDefinition("cell_undervoltage_delay", scale=3.3, offset=6.6),
+    FieldDefinition("charge_overcurrent_threshold"),
+    FieldDefinition("charge_overcurrent_delay", scale=3.3, offset=6.6),
+    FieldDefinition("discharge_overcurrent_threshold"),
+    FieldDefinition("discharge_overcurrent_delay", scale=3.3, offset=6.6),
+    FieldDefinition("fault_recovery_time_shared"),
+    FieldDefinition("l2_discharge_overcurrent_threshold"),
+    FieldDefinition("l2_discharge_overcurrent_delay", scale=3.3, offset=6.6),
+    FieldDefinition("l2_fet_overtemp_threshold"),
+    FieldDefinition("l2_fet_overtemp_recovery"),
+    FieldDefinition("l2_fet_overtemp_delay"),
+    FieldDefinition("l3_short_circuit_threshold", scale=2),
+    FieldDefinition("l3_short_circuit_delay"),
+    FieldDefinition("l3_short_circuit_recovery"),
+    FieldDefinition("pf_charge_overcurrent"),
+    FieldDefinition("pf_charge_overcurrent_delay"),
+    FieldDefinition("pf_discharge_overcurrent"),
+    FieldDefinition("pf_discharge_overcurrent_delay_0"),
+    FieldDefinition("pf_cell_overvoltage_threshold"),
+    FieldDefinition("pf_cell_overvoltage_delay"),
+    FieldDefinition("pf_cell_undervoltage_threshold"),
+    FieldDefinition("pf_cell_undervoltage_delay"),
+    FieldDefinition("design_capacity", scale=0.001),
+    FieldDefinition("ntc1_active"),
+    FieldDefinition("ntc2_active"),
+    FieldDefinition("ntc3_active"),
+    FieldDefinition("ntc4_active"),
+    FieldDefinition("predischarge_timeout"),
+    FieldDefinition("predischarge_target_percent"),
+    FieldDefinition("predischarge_retry_time"),
+)
+
+BASIC_INFO_FIELDS = (
+    FieldDefinition("stack_voltage_10mV", scale=0.01),
+    FieldDefinition("pack_current_mA"),
+    FieldDefinition("remaining_capacity_mAh"),
+    FieldDefinition("reserved"),
+    FieldDefinition("cycle_count"),
+    FieldDefinition("cell_balancer_status"),
+    FieldDefinition("current_errors_1"),
+    FieldDefinition("current_errors_2"),
+    FieldDefinition("firmware_version_major"),
+    FieldDefinition("firmware_version_minor"),
+    FieldDefinition("soc_percent"),
+    FieldDefinition("chg_fet_status"),
+    FieldDefinition("dsg_fet_status"),
+    FieldDefinition("chg_fet_command_1"),
+    FieldDefinition("chg_fet_command_2"),
+    FieldDefinition("dsg_switch_state"),
+    FieldDefinition("cell_count"),
+    FieldDefinition("ntc1_active"),
+    FieldDefinition("ntc2_active"),
+    FieldDefinition("ntc3_active"),
+    FieldDefinition("ntc4_active"),
+    FieldDefinition("ntc1_temp_0_1k", scale=0.1, offset=-273.15),
+    FieldDefinition("ntc2_temp_0_1k", scale=0.1, offset=-273.15),
+    FieldDefinition("ntc3_temp_0_1k", scale=0.1, offset=-273.15),
+    FieldDefinition("ntc4_temp_0_1k", scale=0.1, offset=-273.15),
+    FieldDefinition("active_cell_inputs"),
+    FieldDefinition("session_max_voltage"),
+    FieldDefinition("session_min_voltage"),
+    FieldDefinition("session_max_chg_current"),
+    FieldDefinition("session_max_dsg_current"),
+    FieldDefinition("session_max_chg_power"),
+    FieldDefinition("session_max_dsg_power"),
+    FieldDefinition("alarm_chg_undertemp"),
+    FieldDefinition("alarm_dsg_undertemp"),
+    FieldDefinition("alarm_internal_undertemp"),
+    FieldDefinition("alarm_chg_overtemp"),
+    FieldDefinition("alarm_dsg_overtemp"),
+    FieldDefinition("alarm_internal_overtemp"),
+    FieldDefinition("alarm_fet_overtemp"),
+    FieldDefinition("alarm_cell_undervolt"),
+    FieldDefinition("alarm_cell_overvolt"),
+    FieldDefinition("alarm_chg_overcurrent"),
+    FieldDefinition("alarm_l1_dsg_overcurrent"),
+    FieldDefinition("alarm_l2_dsg_overcurrent"),
+    FieldDefinition("alarm_dsg_short_circuit"),
+    FieldDefinition("reset_count"),
+    FieldDefinition("soc_confidence_percent"),
+    FieldDefinition("time_to_full"),
+    FieldDefinition("time_to_empty"),
+    FieldDefinition("soh_percent"),
+    FieldDefinition("design_capacity"),
+    FieldDefinition("measured_capacity"),
+    FieldDefinition("b_plus_terminal_voltage_10mV", scale=0.01),
+)
 
 
 @dataclass(frozen=True)
@@ -665,14 +749,19 @@ WRITABLE_REGISTERS = {
 
     "pre_discharge_percent": RegisterDefinition(
         name="pre_discharge_timeout",
-        target=b"\x31",
-        fmt="<I",
-        min_value=200,
-        max_value=10000,
+        target=b"\x33",
+        fmt="<B3x",
+        min_value=10,
+        max_value=90,
     ),
 
-
-
+    "pre_discharge_retry_time": RegisterDefinition(
+        name="pre_discharge_timeout",
+        target=b"\x34",
+        fmt="<I",
+        min_value=10000,
+        max_value=600000,
+    ),
 }
 
 # u8 -> B3x
